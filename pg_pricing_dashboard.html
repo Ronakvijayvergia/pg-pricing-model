@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CPG Log-Linear Pricing Model</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1" integrity="sha384-jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/jstat@1.9.6/dist/jstat.min.js"></script>
+<style>
+:root{--bg:#0e1117;--card:#1a1d23;--border:#2d3139;--text:#e6e9ef;--muted:#8b949e;--accent:#636EFA;--pass:#28a745;--fail:#dc3545;--warn:#ffc107;--blue:#4dabf7;--purple:#9775fa}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--text);line-height:1.6;min-height:100vh}
+.dashboard{max-width:1400px;margin:0 auto;padding:20px}
+header{text-align:center;padding:20px 0 10px;border-bottom:1px solid var(--border);margin-bottom:24px}
+header h1{font-size:1.8em;background:linear-gradient(135deg,var(--blue),var(--purple));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+header p{color:var(--muted);font-size:.95em;margin-top:4px}
+.section-title{font-size:1.3em;margin:28px 0 14px;padding-bottom:8px;border-bottom:1px solid var(--border)}
+.step-badge{display:inline-block;background:var(--accent);color:#fff;border-radius:50%;width:28px;height:28px;text-align:center;line-height:28px;font-size:.85em;font-weight:700;margin-right:8px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:20px;margin-bottom:16px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+@media(max-width:900px){.grid2,.grid3,.grid4{grid-template-columns:1fr}}
+.metric-card{padding:14px 18px;border-radius:8px;border-left:4px solid var(--muted)}
+.metric-card.pass{border-left-color:var(--pass);background:rgba(40,167,69,.08)}
+.metric-card.fail{border-left-color:var(--fail);background:rgba(220,53,69,.08)}
+.metric-card .label{font-size:.82em;color:var(--muted);margin-bottom:2px}
+.metric-card .value{font-size:1.25em;font-weight:700}
+.metric-card .icon{float:right;font-size:1.3em}
+.upload-zone{border:2px dashed var(--border);border-radius:12px;padding:40px;text-align:center;cursor:pointer;transition:.3s}
+.upload-zone:hover{border-color:var(--accent);background:rgba(99,110,250,.05)}
+.upload-zone input{display:none}
+.upload-zone .icon{font-size:2.5em;margin-bottom:8px}
+select,button{background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:8px 14px;font-size:.9em;cursor:pointer}
+select:focus,button:focus{outline:none;border-color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;padding:10px 24px}
+button.primary:hover{opacity:.9}
+label{font-size:.88em;color:var(--muted);display:block;margin-bottom:4px}
+.tag{display:inline-block;background:var(--accent);color:#fff;padding:2px 10px;border-radius:12px;font-size:.8em;margin:2px}
+.warn-box{background:rgba(255,199,7,.1);border:1px solid var(--warn);border-radius:8px;padding:12px 16px;margin:10px 0;font-size:.9em}
+.warn-box::before{content:'⚠️ ';font-size:1.1em}
+.pass-box{background:rgba(40,167,69,.1);border:1px solid var(--pass);border-radius:8px;padding:12px 16px;margin:10px 0;font-size:.9em}
+.pass-box::before{content:'✅ '}
+table{width:100%;border-collapse:collapse;font-size:.88em}
+th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--border)}
+th{background:rgba(99,110,250,.1);font-weight:600;cursor:pointer;white-space:nowrap}
+tr:hover{background:rgba(255,255,255,.03)}
+.chart-box{position:relative;height:380px;margin:12px 0}
+.tabs{display:flex;gap:4px;margin-bottom:14px;flex-wrap:wrap}
+.tabs button{background:transparent;border:1px solid var(--border);border-radius:20px;padding:6px 16px;font-size:.85em;color:var(--muted)}
+.tabs button.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.hidden{display:none}
+.corridor-highlight{background:rgba(99,110,250,.12)}
+.disclaimer{font-size:.82em;color:var(--muted);font-style:italic;margin-top:8px;padding:8px;border-left:3px solid var(--warn)}
+#app-content{display:none}
+.loader{text-align:center;padding:40px;color:var(--muted)}
+select[multiple]{min-height:100px}
+.config-row{display:flex;gap:16px;flex-wrap:wrap;align-items:end;margin-bottom:12px}
+.config-row>div{flex:1;min-width:200px}
+</style>
+</head>
+<body>
+<div class="dashboard">
+<header>
+<h1>📊 CPG Log-Linear Pricing Model</h1>
+<p>CBA-Automated Econometric Pricing Engine &middot; Self-Contained Dashboard</p>
+</header>
+
+<!-- STEP 1: Upload -->
+<h2 class="section-title"><span class="step-badge">1</span>Data Ingestion & Validation</h2>
+<div class="card">
+<div class="upload-zone" id="dropZone" onclick="document.getElementById('fileInput').click()">
+<div class="icon">📁</div>
+<div><strong>Click to upload</strong> or drag & drop</div>
+<div style="color:var(--muted);font-size:.85em;margin-top:4px">CSV files supported (.csv)</div>
+<input type="file" id="fileInput" accept=".csv">
+</div>
+<div id="uploadStatus" style="margin-top:12px"></div>
+<div style="margin-top:12px">
+<label>Data Frequency</label>
+<select id="freqSelect"><option value="auto">Auto-detect</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select>
+</div>
+<div id="integrityReport" style="margin-top:16px"></div>
+<div style="margin-top:10px;text-align:center">
+<button class="primary" onclick="loadSampleData()" style="margin-top:8px">Or Load Sample Data for Demo</button>
+</div>
+</div>
+
+<!-- Main app (shown after data loads) -->
+<div id="app-content">
+
+<!-- STEP 2: Variable Mapping -->
+<h2 class="section-title"><span class="step-badge">2</span>Variable Mapping</h2>
+<div class="card">
+<div class="config-row">
+<div><label>Dependent Variable (Volume Share)</label><select id="depVar"></select></div>
+<div><label>Own Brand Price</label><select id="ownPrice"></select></div>
+</div>
+<div class="config-row">
+<div><label>Competitor Prices (Ctrl+click for multiple)</label><select id="compPrices" multiple></select></div>
+<div><label>Competitor Vol Shares (match order above)</label><select id="compVolShares" multiple></select></div>
+</div>
+<div style="margin-top:12px"><button class="primary" onclick="runModels()">▶ Run Pricing Model</button></div>
+<div id="varStatus" style="margin-top:8px"></div>
+</div>
+
+<!-- STEP 3A: Base Model -->
+<div id="baseModelSection" class="hidden">
+<h2 class="section-title"><span class="step-badge">3</span>A. Base (Individual) Log-Linear Model</h2>
+<div class="grid4" id="baseMetrics"></div>
+<div id="signWarnings" style="margin-top:8px"></div>
+<div class="card" style="margin-top:12px">
+<h3 style="margin-bottom:10px">Regression Coefficients & Elasticities</h3>
+<table id="coefTable"><thead><tr><th>Variable</th><th>Coefficient (β)</th><th>Std Error</th><th>t-stat</th><th>p-value</th><th>Interpretation</th></tr></thead><tbody></tbody></table>
+</div>
+<div class="card">
+<div class="metric-card" id="dwCard" style="margin:0"></div>
+</div>
+</div>
+
+<!-- STEP 3B: Aggregate Model -->
+<div id="aggModelSection" class="hidden">
+<h2 class="section-title"><span class="step-badge">3</span>B. Competitive Aggregate Index Model</h2>
+<div class="grid3" id="aggMetrics"></div>
+<div class="card" style="margin-top:12px">
+<h3 style="margin-bottom:10px">Aggregate Model Coefficients</h3>
+<table id="aggCoefTable"><thead><tr><th>Variable</th><th>Coefficient</th><th>Std Error</th><th>t-stat</th><th>p-value</th></tr></thead><tbody></tbody></table>
+</div>
+</div>
+
+<!-- STEP 4: Corridors -->
+<div id="corridorSection" class="hidden">
+<h2 class="section-title"><span class="step-badge">4</span>Pricing Corridors</h2>
+<div class="card">
+<h3>Base Model Corridor</h3>
+<p id="corridorMidpoint" style="color:var(--muted);margin-bottom:12px"></p>
+<table id="corridorTable"><thead><tr></tr></thead><tbody></tbody></table>
+<div class="chart-box" style="height:350px"><canvas id="corridorChart"></canvas></div>
+</div>
+<div class="card" id="aggCorridorCard" style="display:none">
+<h3>Competitive Aggregate Index Corridor</h3>
+<p id="aggCorridorMidpoint" style="color:var(--muted);margin-bottom:12px"></p>
+<table id="aggCorridorTable"><thead><tr></tr></thead><tbody></tbody></table>
+<div class="chart-box" style="height:350px"><canvas id="aggCorridorChart"></canvas></div>
+</div>
+</div>
+
+<!-- STEP 5: Diagnostics -->
+<div id="diagSection" class="hidden">
+<h2 class="section-title"><span class="step-badge">5</span>Diagnostics & Outlier Analysis</h2>
+<div class="tabs" id="diagTabs">
+<button class="active" onclick="showDiagTab('residTab',this)">Residual vs Fitted</button>
+<button onclick="showDiagTab('qqTab',this)">Normal Q-Q</button>
+<button onclick="showDiagTab('outlierTab',this)">Outlier Report</button>
+<button onclick="showDiagTab('corrTab',this)">Correlation</button>
+</div>
+<div id="residTab" class="card"><div class="chart-box"><canvas id="residChart"></canvas></div>
+<p style="font-size:.85em;color:var(--muted)">Look for funnel patterns (heteroscedasticity). Ideally points are randomly scattered with no systematic pattern.</p></div>
+<div id="qqTab" class="card hidden"><div class="chart-box"><canvas id="qqChart"></canvas></div>
+<p style="font-size:.85em;color:var(--muted)">Points should fall approximately along the diagonal red line for normally-distributed residuals.</p></div>
+<div id="outlierTab" class="card hidden">
+<div id="outlierSummary"></div>
+<table id="outlierTable" style="margin-top:12px"><thead><tr></tr></thead><tbody></tbody></table>
+<div class="disclaimer">CBA Policy: Observations should NOT be removed unless explicitly requested by the client/CMK Manager.</div>
+<h3 style="margin-top:20px">Cook's Distance</h3>
+<div class="chart-box" style="height:300px"><canvas id="cooksChart"></canvas></div>
+<div id="cooksSummary" style="margin-top:8px"></div>
+</div>
+<div id="corrTab" class="card hidden"><div class="chart-box" style="height:420px"><canvas id="corrChart"></canvas></div></div>
+</div>
+
+</div><!-- /app-content -->
+<footer style="text-align:center;padding:24px;color:var(--muted);font-size:.82em;border-top:1px solid var(--border);margin-top:32px">
+📌 CBA Log-Linear Pricing Models &middot; Internal Use Only
+</footer>
+</div>
+
+<script>
+// ========== GLOBALS ==========
+let DATA=[], COLUMNS=[], chartInstances={};
+
+// ========== FILE UPLOAD ==========
+const fileInput=document.getElementById('fileInput');
+const dropZone=document.getElementById('dropZone');
+fileInput.addEventListener('change',e=>{if(e.target.files[0])parseCSV(e.target.files[0])});
+dropZone.addEventListener('dragover',e=>{e.preventDefault();dropZone.style.borderColor='var(--accent)'});
+dropZone.addEventListener('dragleave',()=>{dropZone.style.borderColor='var(--border)'});
+dropZone.addEventListener('drop',e=>{e.preventDefault();dropZone.style.borderColor='var(--border)';if(e.dataTransfer.files[0])parseCSV(e.dataTransfer.files[0])});
+
+function parseCSV(file){
+  const reader=new FileReader();
+  reader.onload=e=>{
+    const lines=e.target.result.split('\n').filter(l=>l.trim());
+    if(lines.length<2){alert('File has no data rows');return}
+    COLUMNS=lines[0].split(',').map(c=>c.trim().replace(/"/g,''));
+    DATA=[];
+    for(let i=1;i<lines.length;i++){
+      const vals=lines[i].split(',');
+      if(vals.length!==COLUMNS.length)continue;
+      const row={};
+      COLUMNS.forEach((c,j)=>{const v=parseFloat(vals[j]);row[c]=isNaN(v)?vals[j].trim():v});
+      DATA.push(row);
+    }
+    document.getElementById('uploadStatus').innerHTML=
+      `<span class="tag">✅ ${file.name}</span> <span class="tag">${DATA.length} rows × ${COLUMNS.length} cols</span>`;
+    onDataLoaded();
+  };
+  reader.readAsText(file);
+}
+
+function loadSampleData(){
+  // Generate synthetic demo data
+  const n=120; DATA=[]; COLUMNS=['VolShare','OwnPrice','Comp1Price','Comp2Price','Comp1VS','Comp2VS'];
+  const rand=()=>Math.random();
+  for(let i=0;i<n;i++){
+    const op=3+rand()*4, c1=2.5+rand()*4, c2=3.5+rand()*4.5;
+    const c1v=5+rand()*15, c2v=8+rand()*17;
+    const lny=3.5+(-0.8)*Math.log(op)+0.3*Math.log(c1)+0.4*Math.log(c2)+(rand()-0.5)*0.04;
+    DATA.push({VolShare:+Math.exp(lny).toFixed(4),OwnPrice:+op.toFixed(4),Comp1Price:+c1.toFixed(4),
+      Comp2Price:+c2.toFixed(4),Comp1VS:+c1v.toFixed(2),Comp2VS:+c2v.toFixed(2)});
+  }
+  document.getElementById('uploadStatus').innerHTML=
+    '<span class="tag">✅ Sample Data</span> <span class="tag">120 rows × 6 cols</span>';
+  onDataLoaded();
+}
+
+// ========== DATA LOADED ==========
+function onDataLoaded(){
+  const numCols=COLUMNS.filter(c=>typeof DATA[0][c]==='number');
+  runIntegrityChecks(numCols);
+  populateSelects(numCols);
+  document.getElementById('app-content').style.display='block';
+  // auto-detect frequency
+  const sel=document.getElementById('freqSelect');
+  if(sel.value==='auto'){
+    const det=DATA.length>=52?'weekly':'monthly';
+    document.getElementById('uploadStatus').innerHTML+=` <span class="tag">Auto: ${det} (last ${det==='weekly'?24:6} rows for midpoints)</span>`;
+  }
+}
+
+function runIntegrityChecks(numCols){
+  let html='';
+  numCols.forEach(c=>{
+    const vals=DATA.map(r=>r[c]).filter(v=>typeof v==='number');
+    const neg=vals.filter(v=>v<0).length;
+    const zero=vals.filter(v=>v===0).length;
+    const allInt=vals.every(v=>v===Math.round(v));
+    const miss=DATA.length-vals.length;
+    if(neg)html+=`<div class="warn-box"><strong>${c}</strong>: ${neg} negative value(s) — inform CMK Manager.</div>`;
+    if(zero)html+=`<div class="warn-box"><strong>${c}</strong>: ${zero} zero value(s) — possible promo price.</div>`;
+    if(allInt&&vals.length>0)html+=`<div class="warn-box"><strong>${c}</strong>: rounded to whole numbers — request ≥2 decimal places.</div>`;
+    if(miss)html+=`<div class="warn-box"><strong>${c}</strong>: ${miss} missing value(s).</div>`;
+  });
+  if(numCols.length>0&&DATA.length<Math.max(100,20*numCols.length))
+    html+=`<div class="warn-box">Sample ratio (${DATA.length}:${numCols.length}) below CBA threshold (min 1:20, n≥100).</div>`;
+  if(!html)html='<div class="pass-box">All integrity checks passed.</div>';
+  document.getElementById('integrityReport').innerHTML=html;
+}
+
+function populateSelects(numCols){
+  ['depVar','ownPrice'].forEach(id=>{
+    const sel=document.getElementById(id);
+    sel.innerHTML='';
+    numCols.forEach(c=>{const o=document.createElement('option');o.value=c;o.text=c;sel.add(o)});
+  });
+  ['compPrices','compVolShares'].forEach(id=>{
+    const sel=document.getElementById(id);
+    sel.innerHTML='';
+    numCols.forEach(c=>{const o=document.createElement('option');o.value=c;o.text=c;sel.add(o)});
+  });
+  // smart defaults
+  const lc=c=>c.toLowerCase();
+  numCols.forEach((c,i)=>{
+    if(lc(c).includes('volshare')||lc(c).includes('volume share'))document.getElementById('depVar').value=c;
+    if(lc(c).includes('own'))document.getElementById('ownPrice').value=c;
+  });
+}
+
+// ========== LINEAR ALGEBRA HELPERS ==========
+function transpose(A){return A[0].map((_,i)=>A.map(r=>r[i]))}
+function matMul(A,B){
+  const m=A.length,n=B[0].length,p=B.length,C=[];
+  for(let i=0;i<m;i++){C[i]=[];for(let j=0;j<n;j++){let s=0;for(let k=0;k<p;k++)s+=A[i][k]*B[k][j];C[i][j]=s;}}
+  return C;
+}
+function matInv(M){
+  const n=M.length;const A=M.map(r=>[...r]);const I=Array.from({length:n},(_,i)=>Array.from({length:n},(_,j)=>i===j?1:0));
+  for(let c=0;c<n;c++){
+    let maxR=c;for(let r=c+1;r<n;r++)if(Math.abs(A[r][c])>Math.abs(A[maxR][c]))maxR=r;
+    [A[c],A[maxR]]=[A[maxR],A[c]];[I[c],I[maxR]]=[I[maxR],I[c]];
+    const d=A[c][c];if(Math.abs(d)<1e-12)return null;
+    for(let j=0;j<n;j++){A[c][j]/=d;I[c][j]/=d;}
+    for(let r=0;r<n;r++){if(r===c)continue;const f=A[r][c];for(let j=0;j<n;j++){A[r][j]-=f*A[c][j];I[r][j]-=f*I[c][j];}}
+  }
+  return I;
+}
+
+// OLS: returns {beta, se, t, p, r2, adjR2, fStat, fP, residuals, fitted, rmse, yMean}
+function olsRegression(y,X){
+  const n=y.length, k=X[0].length;
+  const Xt=transpose(X);
+  const XtX=matMul(Xt,X);
+  const XtXinv=matInv(XtX);
+  if(!XtXinv)return null;
+  const Xty=matMul(Xt,y.map(v=>[v]));
+  const beta=matMul(XtXinv,Xty).map(r=>r[0]);
+  const fitted=X.map(r=>r.reduce((s,v,j)=>s+v*beta[j],0));
+  const residuals=y.map((v,i)=>v-fitted[i]);
+  const yMean=y.reduce((a,b)=>a+b,0)/n;
+  const ssTot=y.reduce((s,v)=>s+(v-yMean)**2,0);
+  const ssRes=residuals.reduce((s,v)=>s+v**2,0);
+  const r2=1-ssRes/ssTot;
+  const adjR2=1-(1-r2)*(n-1)/(n-k-1);
+  const mse=ssRes/(n-k);
+  const rmse=Math.sqrt(mse);
+  const fStat=(ssTot-ssRes)/(k-1)/mse;  // k includes intercept, so df1=k-1
+  const fP=1-jStat.centralF.cdf(fStat,k-1,n-k);
+  // SE, t, p for each coef
+  const se=beta.map((_,j)=>Math.sqrt(mse*XtXinv[j][j]));
+  const t=beta.map((b,j)=>b/se[j]);
+  const p=t.map(tv=>2*(1-jStat.studentt.cdf(Math.abs(tv),n-k)));
+  return {beta,se,t,p,r2,adjR2,fStat,fP,residuals,fitted,rmse,yMean,n,k};
+}
+
+// VIF
+function calcVIF(X, colIdx){
+  // X includes const at col 0; we want VIF for colIdx (>=1)
+  const y=X.map(r=>r[colIdx]);
+  const Xr=X.map(r=>r.filter((_,j)=>j!==colIdx));
+  const res=olsRegression(y,Xr);
+  if(!res)return 999;
+  return 1/(1-res.r2);
+}
+
+// Durbin-Watson
+function durbinWatson(resid){
+  let num=0,den=0;
+  for(let i=1;i<resid.length;i++)num+=(resid[i]-resid[i-1])**2;
+  for(let i=0;i<resid.length;i++)den+=resid[i]**2;
+  return num/den;
+}
+
+// ========== RUN MODELS ==========
+function runModels(){
+  const depVar=document.getElementById('depVar').value;
+  const ownPrice=document.getElementById('ownPrice').value;
+  const compSel=document.getElementById('compPrices');
+  const compPrices=Array.from(compSel.selectedOptions).map(o=>o.value);
+  const cvsSel=document.getElementById('compVolShares');
+  const compVS=Array.from(cvsSel.selectedOptions).map(o=>o.value);
+
+  if(!compPrices.length){document.getElementById('varStatus').innerHTML='<div class="warn-box">Select at least one competitor price.</div>';return}
+
+  // Filter valid rows (all positive for log)
+  const allVars=[depVar,ownPrice,...compPrices];
+  const validData=DATA.filter(r=>allVars.every(c=>typeof r[c]==='number'&&r[c]>0));
+  if(validData.length<30){document.getElementById('varStatus').innerHTML='<div class="warn-box">Not enough valid rows ('+validData.length+'). Need ≥30.</div>';return}
+
+  document.getElementById('varStatus').innerHTML=`<span class="tag">✅ ${validData.length} valid rows</span><span class="tag">Log-transformed ${allVars.length} variables</span>`;
+
+  // Log transform
+  const lnY=validData.map(r=>Math.log(r[depVar]));
+  const xNames=['const','ln_'+ownPrice,...compPrices.map(c=>'ln_'+c)];
+  const X=validData.map(r=>[1,Math.log(r[ownPrice]),...compPrices.map(c=>Math.log(r[c]))]);
+
+  const res=olsRegression(lnY,X);
+  if(!res){document.getElementById('varStatus').innerHTML='<div class="warn-box">Regression failed (singular matrix).</div>';return}
+
+  // === DISPLAY BASE MODEL ===
+  document.getElementById('baseModelSection').classList.remove('hidden');
+  const vifs=[];for(let j=1;j<xNames.length;j++)vifs.push(calcVIF(X,j));
+  const maxVif=Math.max(...vifs);
+
+  // Metrics
+  document.getElementById('baseMetrics').innerHTML=[
+    metricHTML('Adj. R²',res.adjR2.toFixed(4),res.adjR2>0.6),
+    metricHTML('F-test p-value',res.fP.toExponential(2),res.fP<=0.05),
+    metricHTML('Root MSE',res.rmse.toFixed(4),res.rmse<5),
+    metricHTML('Max VIF',maxVif.toFixed(2),maxVif<4.5),
+  ].join('');
+
+  // Sign warnings
+  let signHtml='';
+  const ownBeta=res.beta[1];
+  if(ownBeta>0)signHtml+=`<div class="warn-box">Own Brand coeff (${ownBeta.toFixed(4)}) is <strong>positive</strong> — expected negative.</div>`;
+  compPrices.forEach((c,i)=>{
+    const cb=res.beta[2+i];
+    if(cb<0)signHtml+=`<div class="warn-box">Competitor <strong>${c}</strong> coeff (${cb.toFixed(4)}) is <strong>negative</strong> — expected positive.</div>`;
+  });
+  if(!signHtml)signHtml='<div class="pass-box">All coefficient signs are as expected (Own < 0, Competitors > 0).</div>';
+  document.getElementById('signWarnings').innerHTML=signHtml;
+
+  // Coef table
+  const tbody=document.querySelector('#coefTable tbody');
+  tbody.innerHTML='';
+  xNames.forEach((nm,j)=>{
+    const interp=j===0?'Intercept':
+      (res.beta[j]>0?'↑':'↓')+` ${Math.abs(res.beta[j]).toFixed(3)}% ΔVolShare per 1% ΔPrice`;
+    tbody.innerHTML+=`<tr><td>${nm}</td><td>${res.beta[j].toFixed(5)}</td><td>${res.se[j].toFixed(5)}</td><td>${res.t[j].toFixed(3)}</td><td>${res.p[j]<0.001?res.p[j].toExponential(2):res.p[j].toFixed(4)}</td><td>${interp}</td></tr>`;
+  });
+
+  // DW
+  const dw=durbinWatson(res.residuals);
+  const dwPass=dw>=1.5&&dw<=2.5;
+  document.getElementById('dwCard').className='metric-card '+(dwPass?'pass':'fail');
+  document.getElementById('dwCard').innerHTML=`<span class="icon">${dwPass?'✅':'❌'}</span><div class="label">Durbin-Watson (ideal 1.5–2.5)</div><div class="value">${dw.toFixed(3)}</div>`;
+
+  // === COMPETITIVE AGGREGATE MODEL ===
+  if(compVS.length===compPrices.length&&compVS.length>0){
+    const aggData=validData.filter(r=>compPrices.every((c,i)=>typeof r[compVS[i]]==='number'&&r[compVS[i]]>0));
+    if(aggData.length>=30){
+      const aggPrice=aggData.map(r=>{
+        let num=0,den=0;
+        compPrices.forEach((c,i)=>{num+=r[compVS[i]]*r[c];den+=r[compVS[i]]});
+        return num/den;
+      });
+      const aggIndex=aggData.map((r,i)=>r[ownPrice]/aggPrice[i]);
+      if(aggIndex.every(v=>v>0)){
+        const lnIdx=aggIndex.map(v=>Math.log(v));
+        const lnYagg=aggData.map(r=>Math.log(r[depVar]));
+        const Xagg=lnIdx.map(v=>[1,v]);
+        const aggRes=olsRegression(lnYagg,Xagg);
+        if(aggRes){
+          document.getElementById('aggModelSection').classList.remove('hidden');
+          document.getElementById('aggMetrics').innerHTML=[
+            metricHTML('Adj. R²',aggRes.adjR2.toFixed(4),aggRes.adjR2>0.6),
+            metricHTML('F-test p-value',aggRes.fP.toExponential(2),aggRes.fP<=0.05),
+            metricHTML('Root MSE',aggRes.rmse.toFixed(4),aggRes.rmse<5),
+          ].join('');
+          const atb=document.querySelector('#aggCoefTable tbody');
+          atb.innerHTML='';
+          ['const','ln_CompAggIndex'].forEach((nm,j)=>{
+            atb.innerHTML+=`<tr><td>${nm}</td><td>${aggRes.beta[j].toFixed(5)}</td><td>${aggRes.se[j].toFixed(5)}</td><td>${aggRes.t[j].toFixed(3)}</td><td>${aggRes.p[j]<0.001?aggRes.p[j].toExponential(2):aggRes.p[j].toFixed(4)}</td></tr>`;
+          });
+          // Agg corridor
+          buildAggCorridor(aggRes,aggData,aggPrice,aggIndex,depVar,ownPrice);
+        }
+      }
+    }
+  }else{
+    document.getElementById('aggModelSection').classList.add('hidden');
+  }
+
+  // === CORRIDORS (Base) ===
+  buildBaseCorridor(res,validData,depVar,ownPrice,compPrices);
+
+  // === DIAGNOSTICS ===
+  buildDiagnostics(res,X,lnY,xNames,validData,allVars);
+
+  // Scroll to results
+  document.getElementById('baseModelSection').scrollIntoView({behavior:'smooth'});
+}
+
+function metricHTML(label,value,pass){
+  return `<div class="metric-card ${pass?'pass':'fail'}"><span class="icon">${pass?'✅':'❌'}</span><div class="label">${label}</div><div class="value">${value}</div></div>`;
+}
+
+// ========== BASE CORRIDOR ==========
+function buildBaseCorridor(res,data,depVar,ownPrice,compPrices){
+  document.getElementById('corridorSection').classList.remove('hidden');
+  const freq=document.getElementById('freqSelect').value;
+  const detected=freq==='auto'?(data.length>=52?'weekly':'monthly'):freq;
+  const midRows=detected==='weekly'?24:6;
+  const tail=data.slice(-midRows);
+
+  const meanOwn=tail.reduce((s,r)=>s+r[ownPrice],0)/tail.length;
+  const meanComp={};compPrices.forEach(c=>{meanComp[c]=tail.reduce((s,r)=>s+r[c],0)/tail.length});
+
+  let lnYpred=res.beta[0]+res.beta[1]*Math.log(meanOwn);
+  compPrices.forEach((c,i)=>{lnYpred+=res.beta[2+i]*Math.log(meanComp[c])});
+  const yPred=Math.exp(lnYpred);
+  const yActual=tail.reduce((s,r)=>s+r[depVar],0)/tail.length;
+
+  document.getElementById('corridorMidpoint').textContent=
+    `Predicted VS at P${midRows} averages: ${yPred.toFixed(3)}  |  Actual P${midRows} average: ${yActual.toFixed(3)}`;
+
+  const shifts=[[-1,'−1.0'],[-0.5,'−0.5'],[0,'Mid-point'],[0.5,'+0.5'],[1,'+1.0']];
+  const headers=['Scenario','Target VS',ownPrice,...compPrices];
+  const rows=[];
+  shifts.forEach(([delta,label])=>{
+    const tgt=yPred+delta;
+    if(tgt<=0){rows.push([label,tgt.toFixed(3),...Array(1+compPrices.length).fill('N/A')]);return}
+    const tgtLn=Math.log(tgt);
+    // solve for own price
+    let sumComp=0;compPrices.forEach((c,i)=>{sumComp+=res.beta[2+i]*Math.log(meanComp[c])});
+    const lnOwn=(tgtLn-res.beta[0]-sumComp)/res.beta[1];
+    const pOwn=Math.exp(lnOwn);
+    // solve for each competitor
+    const cpPrices=compPrices.map((c,ci)=>{
+      let sumOther=res.beta[1]*Math.log(meanOwn);
+      compPrices.forEach((c2,ci2)=>{if(ci2!==ci)sumOther+=res.beta[2+ci2]*Math.log(meanComp[c2])});
+      const lnCp=(tgtLn-res.beta[0]-sumOther)/res.beta[2+ci];
+      return Math.exp(lnCp);
+    });
+    rows.push([label,tgt.toFixed(3),pOwn.toFixed(4),...cpPrices.map(v=>v.toFixed(4))]);
+  });
+
+  const thead=document.querySelector('#corridorTable thead tr');
+  thead.innerHTML=headers.map(h=>`<th>${h}</th>`).join('');
+  const tbody=document.querySelector('#corridorTable tbody');
+  tbody.innerHTML=rows.map((r,ri)=>`<tr class="${ri===2?'corridor-highlight':''}">${r.map(v=>`<td>${v}</td>`).join('')}</tr>`).join('');
+
+  // Chart
+  destroyChart('corridorChart');
+  const priceLabels=headers.slice(2);
+  const datasets=priceLabels.map((pl,pi)=>({
+    label:pl,
+    data:rows.map(r=>parseFloat(r[2+pi])||null),
+    backgroundColor:['#636EFA','#EF553B','#00CC96','#AB63FA','#FFA15A'][pi%5],
+  }));
+  chartInstances.corridorChart=new Chart(document.getElementById('corridorChart'),{
+    type:'bar',
+    data:{labels:shifts.map(s=>s[1]),datasets},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{title:{display:true,text:'Base Model — Price Corridor',color:'#e6e9ef'}},
+      scales:{x:{ticks:{color:'#8b949e'},grid:{color:'#2d3139'}},y:{title:{display:true,text:'Price',color:'#8b949e'},ticks:{color:'#8b949e'},grid:{color:'#2d3139'}}}}
+  });
+}
+
+// ========== AGGREGATE CORRIDOR ==========
+function buildAggCorridor(aggRes,aggData,aggPrice,aggIndex,depVar,ownPrice){
+  document.getElementById('aggCorridorCard').style.display='block';
+  const freq=document.getElementById('freqSelect').value;
+  const detected=freq==='auto'?(aggData.length>=52?'weekly':'monthly'):freq;
+  const midRows=detected==='weekly'?24:6;
+  const tail=aggData.slice(-midRows);
+  const tailAggIdx=aggIndex.slice(-midRows);
+  const tailAggPrice=aggPrice.slice(-midRows);
+
+  const meanIdx=tailAggIdx.reduce((a,b)=>a+b,0)/tailAggIdx.length;
+  const meanAggP=tailAggPrice.reduce((a,b)=>a+b,0)/tailAggPrice.length;
+  let lnYp=aggRes.beta[0]+aggRes.beta[1]*Math.log(meanIdx);
+  const yPred=Math.exp(lnYp);
+
+  document.getElementById('aggCorridorMidpoint').textContent=
+    `Predicted VS: ${yPred.toFixed(3)}  |  P${midRows} Agg Index mean: ${meanIdx.toFixed(4)}`;
+
+  const shifts=[[-1,'−1.0'],[-0.5,'−0.5'],[0,'Mid-point'],[0.5,'+0.5'],[1,'+1.0']];
+  const headers=['Scenario','Target VS','CompAggIndex',`Implied ${ownPrice}`];
+  const rows=[];
+  shifts.forEach(([delta,label])=>{
+    const tgt=yPred+delta;
+    if(tgt<=0){rows.push([label,tgt.toFixed(3),'N/A','N/A']);return}
+    const lnIdx=(Math.log(tgt)-aggRes.beta[0])/aggRes.beta[1];
+    const idx=Math.exp(lnIdx);
+    const impliedOwn=idx*meanAggP;
+    rows.push([label,tgt.toFixed(3),idx.toFixed(4),impliedOwn.toFixed(4)]);
+  });
+
+  const thead=document.querySelector('#aggCorridorTable thead tr');
+  thead.innerHTML=headers.map(h=>`<th>${h}</th>`).join('');
+  document.querySelector('#aggCorridorTable tbody').innerHTML=
+    rows.map((r,ri)=>`<tr class="${ri===2?'corridor-highlight':''}">${r.map(v=>`<td>${v}</td>`).join('')}</tr>`).join('');
+
+  destroyChart('aggCorridorChart');
+  chartInstances.aggCorridorChart=new Chart(document.getElementById('aggCorridorChart'),{
+    type:'bar',
+    data:{labels:shifts.map(s=>s[1]),datasets:[
+      {label:'CompAggIndex',data:rows.map(r=>parseFloat(r[2])||null),backgroundColor:'#636EFA'},
+      {label:`Implied ${ownPrice}`,data:rows.map(r=>parseFloat(r[3])||null),backgroundColor:'#EF553B'},
+    ]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{title:{display:true,text:'Competitive Aggregate — Index Corridor',color:'#e6e9ef'}},
+      scales:{x:{ticks:{color:'#8b949e'},grid:{color:'#2d3139'}},y:{ticks:{color:'#8b949e'},grid:{color:'#2d3139'}}}}
+  });
+}
+
+// ========== DIAGNOSTICS ==========
+function buildDiagnostics(res,X,lnY,xNames,data,allVars){
+  document.getElementById('diagSection').classList.remove('hidden');
+
+  // Residual vs Fitted
+  destroyChart('residChart');
+  chartInstances.residChart=new Chart(document.getElementById('residChart'),{
+    type:'scatter',
+    data:{datasets:[{
+      label:'Residuals',
+      data:res.fitted.map((f,i)=>({x:f,y:res.residuals[i]})),
+      backgroundColor:'rgba(99,110,250,0.5)',pointRadius:4,
+    }]},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{title:{display:true,text:'Residuals vs. Fitted Values',color:'#e6e9ef'},
+        annotation:{}},
+      scales:{x:{title:{display:true,text:'Fitted (ln Y)',color:'#8b949e'},ticks:{color:'#8b949e'},grid:{color:'#2d3139'}},
+        y:{title:{display:true,text:'Residuals',color:'#8b949e'},ticks:{color:'#8b949e'},grid:{color:'#2d3139'}}}}
+  });
+
+  // Q-Q Plot
+  const sorted=[...res.residuals].sort((a,b)=>a-b);
+  const n=sorted.length;
+  const theoretical=sorted.map((_,i)=>jStat.normal.inv((i+1)/(n+1),0,1));
+  const rMean=res.residuals.reduce((a,b)=>a+b,0)/n;
+  const rStd=Math.sqrt(res.residuals.reduce((s,v)=>s+(v-rMean)**2,0)/n);
+  const lineX=[theoretical[0],theoretical[n-1]];
+  const lineY=lineX.map(x=>rMean+rStd*x);
+
+  destroyChart('qqChart');
+  chartInstances.qqChart=new Chart(document.getElementById('qqChart'),{
+    type:'scatter',
+    data:{datasets:[
+      {label:'Residuals',data:theoretical.map((t,i)=>({x:t,y:sorted[i]})),backgroundColor:'rgba(99,110,250,0.5)',pointRadius:4},
+      {label:'45° Reference',data:[{x:lineX[0],y:lineY[0]},{x:lineX[1],y:lineY[1]}],type:'line',borderColor:'#dc3545',borderDash:[6,3],pointRadius:0,borderWidth:2},
+    ]},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{title:{display:true,text:'Normal Q-Q Plot',color:'#e6e9ef'}},
+      scales:{x:{title:{display:true,text:'Theoretical Quantiles',color:'#8b949e'},ticks:{color:'#8b949e'},grid:{color:'#2d3139'}},
+        y:{title:{display:true,text:'Sample Residuals',color:'#8b949e'},ticks:{color:'#8b949e'},grid:{color:'#2d3139'}}}}
+  });
+
+  // Outlier IQR
+  let outlierHtml='';let totalPot=0,totalProb=0;
+  const oRows=[];
+  data.forEach((r,ri)=>{
+    const flags={};
+    allVars.forEach(c=>{
+      const vals=data.map(d=>d[c]).sort((a,b)=>a-b);
+      const q1=vals[Math.floor(vals.length*0.25)],q3=vals[Math.floor(vals.length*0.75)];
+      const iqr=q3-q1;
+      const v=r[c];
+      if(v<q1-3*iqr||v>q3+3*iqr){flags[c]='Problematic';totalProb++}
+      else if(v<q1-1.5*iqr||v>q3+1.5*iqr){flags[c]='Potential';totalPot++}
+      else flags[c]='Normal';
+    });
+    if(Object.values(flags).some(f=>f!=='Normal'))oRows.push({idx:ri,...flags});
+  });
+  document.getElementById('outlierSummary').innerHTML=
+    `<p><strong>Potential outliers:</strong> ${totalPot} &nbsp;|&nbsp; <strong>Problematic outliers:</strong> ${totalProb}</p>`;
+  if(oRows.length){
+    const oHead='<tr><th>Row</th>'+allVars.map(c=>`<th>${c}</th>`).join('')+'</tr>';
+    const oBody=oRows.slice(0,30).map(r=>'<tr><td>'+r.idx+'</td>'+allVars.map(c=>{
+      const f=r[c];const bg=f==='Potential'?'background:rgba(255,199,7,.2)':f==='Problematic'?'background:rgba(220,53,69,.2)':'';
+      return `<td style="${bg}">${f}</td>`;
+    }).join('')+'</tr>').join('');
+    document.querySelector('#outlierTable thead tr').innerHTML=oHead;
+    document.querySelector('#outlierTable tbody').innerHTML=oBody;
+  }
+
+  // Cook's Distance (approximation)
+  const h=X.map(xi=>{
+    const Xt=transpose(X),XtX=matMul(Xt,X),inv=matInv(XtX);
+    if(!inv)return 0;
+    const hRow=matMul([xi],transpose(matMul([xi],transpose(inv))))[0][0];
+    return hRow;
+  });
+  const mse=res.residuals.reduce((s,v)=>s+v**2,0)/(res.n-res.k);
+  const cooks=res.residuals.map((e,i)=>(e**2*h[i])/(res.k*mse*(1-h[i])**2));
+  const cookThresh=4/res.n;
+  const nInfluential=cooks.filter(c=>c>cookThresh).length;
+
+  destroyChart('cooksChart');
+  chartInstances.cooksChart=new Chart(document.getElementById('cooksChart'),{
+    type:'bar',
+    data:{labels:cooks.map((_,i)=>i),datasets:[{
+      label:"Cook's D",data:cooks,
+      backgroundColor:cooks.map(c=>c>cookThresh?'rgba(220,53,69,0.7)':'rgba(99,110,250,0.5)'),
+    }]},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{title:{display:true,text:"Cook's Distance per Observation",color:'#e6e9ef'}},
+      scales:{x:{display:false},y:{ticks:{color:'#8b949e'},grid:{color:'#2d3139'}}}}
+  });
+  const pctInfl=100*nInfluential/res.n;
+  document.getElementById('cooksSummary').innerHTML=
+    `<p><strong>${nInfluential}</strong> observations (${pctInfl.toFixed(1)}%) exceed threshold (4/n = ${cookThresh.toFixed(4)}). ${pctInfl>5?'⚠️ >5% — consult CMK Manager.':'✅ Within acceptable range.'}</p>`;
+
+  // Correlation heatmap (rendered as table)
+  const lnCols=xNames.filter(c=>c!=='const');
+  lnCols.unshift('ln_'+document.getElementById('depVar').value);
+  const corrData=[];
+  const getCol=(nm)=>{
+    if(nm.startsWith('ln_')){
+      const raw=nm.slice(3);
+      return data.map(r=>Math.log(r[raw]));
+    }
+    return data.map(r=>r[nm]);
+  };
+  lnCols.forEach(c1=>{
+    const row=[];const v1=getCol(c1);
+    lnCols.forEach(c2=>{
+      const v2=getCol(c2);
+      const n=v1.length;
+      const m1=v1.reduce((a,b)=>a+b,0)/n,m2=v2.reduce((a,b)=>a+b,0)/n;
+      let num=0,d1=0,d2=0;
+      for(let i=0;i<n;i++){num+=(v1[i]-m1)*(v2[i]-m2);d1+=(v1[i]-m1)**2;d2+=(v2[i]-m2)**2}
+      row.push(d1&&d2?num/Math.sqrt(d1*d2):0);
+    });
+    corrData.push(row);
+  });
+
+  // Draw correlation as colored table
+  const corrEl=document.getElementById('corrTab');
+  let corrHTML='<h3 style="margin-bottom:12px">Correlation Matrix (Log-Transformed)</h3><table><thead><tr><th></th>'+
+    lnCols.map(c=>`<th style="font-size:.8em">${c}</th>`).join('')+'</tr></thead><tbody>';
+  corrData.forEach((row,i)=>{
+    corrHTML+=`<tr><td><strong>${lnCols[i]}</strong></td>`;
+    row.forEach(v=>{
+      const abs=Math.abs(v);
+      const r=v>0?Math.round(55+200*abs):55;
+      const b=v<0?Math.round(55+200*abs):55;
+      const g=55;
+      corrHTML+=`<td style="background:rgba(${r},${g},${b},${abs*0.6+0.1});text-align:center;font-size:.85em">${v.toFixed(2)}</td>`;
+    });
+    corrHTML+='</tr>';
+  });
+  corrHTML+='</tbody></table>';
+  // High correlation warnings
+  let highCorr=[];
+  for(let i=1;i<lnCols.length;i++)for(let j=i+1;j<lnCols.length;j++){
+    if(Math.abs(corrData[i][j])>0.8)highCorr.push(`⚠️ <strong>${lnCols[i]}</strong> ↔ <strong>${lnCols[j]}</strong>: r = ${corrData[i][j].toFixed(3)} — multicollinearity risk.`);
+  }
+  if(highCorr.length)corrHTML+=highCorr.map(h=>`<div class="warn-box">${h}</div>`).join('');
+  corrEl.innerHTML=corrHTML;
+
+  // destroy the canvas chart for corr since we use HTML table
+  destroyChart('corrChart');
+}
+
+function showDiagTab(tabId,btn){
+  ['residTab','qqTab','outlierTab','corrTab'].forEach(id=>{
+    document.getElementById(id).classList.toggle('hidden',id!==tabId);
+  });
+  document.querySelectorAll('#diagTabs button').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+}
+
+function destroyChart(id){if(chartInstances[id]){chartInstances[id].destroy();delete chartInstances[id]}}
+
+</script>
+</body>
+</html>
